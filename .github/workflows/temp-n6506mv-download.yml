@@ -1,0 +1,53 @@
+name: temp-n6506mv-download
+on:
+  push:
+    branches: [main]
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Install dependencies
+        run: |
+          python -m pip install -U --pre "yt-dlp[default]" yt-dlp-ejs
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          curl -fsSL https://deno.land/install.sh | sh
+          echo "$HOME/.deno/bin" >> "$GITHUB_PATH"
+
+      - name: Download authorized video and subtitles
+        shell: bash
+        run: |
+          set +e
+          mkdir -p out
+
+          try_download () {
+            label="$1"
+            shift
+            echo "===== $label ====="
+            rm -f out/N6506MV_repair.* 2>/dev/null || true
+            yt-dlp               --no-playlist               --force-ipv4               --retries 4               --fragment-retries 4               --write-subs               --write-auto-subs               --sub-langs "zh-Hans,zh-CN,en.*"               --sub-format "srt/best"               --convert-subs srt               --js-runtimes "deno:$HOME/.deno/bin/deno"               --remote-components ejs:github               -S "res:1080,vcodec:h264,acodec:aac"               --merge-output-format mp4               -o "out/N6506MV_repair.%(ext)s"               "$@"               "https://www.youtube.com/watch?v=rGc0k0epEvo"
+            code=$?
+            if [ $code -eq 0 ] && ls out/N6506MV_repair.mp4 >/dev/null 2>&1; then
+              return 0
+            fi
+            return 1
+          }
+
+          try_download "default" && exit 0
+          try_download "mweb" --extractor-args "youtube:player_client=mweb" && exit 0
+          try_download "visionos" --extractor-args "youtube:player_client=visionos" && exit 0
+          try_download "tv" --extractor-args "youtube:player_client=tv" && exit 0
+
+          echo "All yt-dlp routes failed"
+          exit 1
+
+      - name: Upload result
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: n6506mv-download
+          path: out/
+          if-no-files-found: error
+          retention-days: 1
